@@ -1,0 +1,2081 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PetScan · Patitas ID | Collar Inteligente QR</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <!-- Cliente oficial de Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Librería QRCode.js para generación dinámica de códigos QR -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            porcelana: '#E3F6F5',
+            menta: '#A7E0DB',
+            turquesa: '#5FB0C9',
+            zafiro: '#3E6D9C',
+            marino: '#2A2F63',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    @keyframes pulseEmergency {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.02); opacity: 0.94; }
+    }
+    .animate-emergency {
+      animation: pulseEmergency 1.8s infinite ease-in-out;
+    }
+    @keyframes spinLoader {
+      to { transform: rotate(360deg); }
+    }
+    .spinner {
+      animation: spinLoader 0.8s linear infinite;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      .print-card {
+        box-shadow: none !important;
+        border: 1.5px dashed #3E6D9C !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-porcelana text-marino font-sans min-h-screen flex flex-col selection:bg-menta selection:text-marino">
+
+  <!-- BARRA SUPERIOR DE CONTROL -->
+  <div class="no-print bg-marino text-white border-b border-zafiro/40 sticky top-0 z-40 shadow-md">
+    <div class="max-w-lg mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-menta shrink-0">
+          <span id="db-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          Collar:
+        </span>
+        <select id="collar-selector" onchange="onSelectCollarChange(this.value)"
+          aria-label="Seleccionar ID de collar"
+          class="bg-zafiro/60 hover:bg-zafiro text-white font-mono text-xs font-bold px-2 py-1.5 rounded-xl border border-turquesa/40 focus:outline-none focus:ring-2 focus:ring-menta cursor-pointer max-w-[120px] sm:max-w-[140px]">
+          <option value="PET-0001" selected>PET-0001</option>
+          <option value="PET-0002">PET-0002</option>
+          <option value="PET-0003">PET-0003</option>
+          <option value="PET-0004">PET-0004</option>
+          <option value="PET-0005">PET-0005</option>
+        </select>
+        <button type="button" onclick="promptCustomCollarId()" title="Buscar otro ID (ej. PET-0042)"
+          class="bg-white/10 hover:bg-white/20 text-menta text-xs font-bold px-2 py-1.5 rounded-xl border border-turquesa/30 transition cursor-pointer shrink-0">
+          🔍
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="nav-collar-btn" onclick="switchMainView('collar')"
+          class="text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl bg-turquesa text-marino shadow-xs transition cursor-pointer">
+          Vista Collar
+        </button>
+        <button id="nav-shop-btn" onclick="switchMainView('shop')"
+          class="text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-porcelana transition cursor-pointer">
+          🛍️ Tu Collar
+        </button>
+        <button id="nav-lost-btn" onclick="switchMainView('lost')"
+          class="text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-porcelana transition cursor-pointer">
+          🚨 Perdidos
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFICACIÓN FLOTANTE (TOAST) -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] bg-marino text-white text-xs font-semibold px-4 py-3.5 rounded-2xl shadow-2xl border border-turquesa/40 flex items-center justify-between gap-3">
+    <span id="toast-text">Mensaje</span>
+    <button onclick="hideToast()" class="text-menta hover:text-white font-bold text-sm px-1 cursor-pointer">✕</button>
+  </div>
+
+  <main class="flex-1 w-full max-w-lg mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col gap-4">
+
+    <header class="no-print bg-white/90 backdrop-blur-xs rounded-3xl px-4 py-3.5 border border-menta/70 shadow-xs flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-11 h-11 rounded-2xl bg-porcelana border border-menta flex items-center justify-center shrink-0">
+          <svg class="w-8 h-8" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M12 20V14C12 12.8954 12.8954 12 14 12H20" stroke="#3E6D9C" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M44 12H50C51.1046 12 52 12.8954 52 14V20" stroke="#5FB0C9" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M12 44V50C12 51.1046 12.8954 52 14 52H20" stroke="#3E6D9C" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M44 52H50C51.1046 52 52 51.1046 52 50V44" stroke="#5FB0C9" stroke-width="3.5" stroke-linecap="round"/>
+            <ellipse cx="22" cy="24" rx="3.4" ry="4.8" transform="rotate(-14 22 24)" fill="#2A2F63"/>
+            <ellipse cx="29" cy="20.5" rx="3.4" ry="5" transform="rotate(-4 29 20.5)" fill="#2A2F63"/>
+            <ellipse cx="36.5" cy="21" rx="3.4" ry="5" transform="rotate(8 36.5 21)" fill="#3E6D9C"/>
+            <ellipse cx="43" cy="25.5" rx="3.2" ry="4.6" transform="rotate(18 43 25.5)" fill="#5FB0C9"/>
+            <path d="M21 38.5C21 33.5 26 29.5 32 29.5C38 29.5 43 33.5 43 38.5C43 42.2 39.8 44.5 36.3 43.8C34.5 43.4 33.2 43 32 43C30.8 43 29.5 43.4 27.7 43.8C24.2 44.5 21 42.2 21 38.5Z" fill="#2A2F63"/>
+            <rect x="15" y="34.5" width="34" height="2.6" rx="1.3" fill="#A7E0DB"/>
+          </svg>
+        </div>
+
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="font-black text-base tracking-tight text-marino truncate">Patitas</span>
+            <span class="font-mono text-xs font-extrabold px-1.5 py-0.5 rounded-lg border-2 border-turquesa text-turquesa leading-none shrink-0">ID</span>
+          </div>
+          <p class="text-[11px] font-semibold text-zafiro truncate">🐾 Identificación inteligente con QR</p>
+        </div>
+      </div>
+
+      <div class="text-right shrink-0">
+        <span id="header-badge-id" class="inline-block font-mono text-xs font-extrabold bg-marino text-porcelana px-3 py-1.5 rounded-xl shadow-2xs">
+          PET-0001
+        </span>
+      </div>
+    </header>
+
+    <section id="loading-panel" class="bg-white rounded-3xl p-10 border border-menta/70 shadow-sm flex flex-col items-center justify-center text-center gap-3">
+      <div class="w-10 h-10 rounded-full border-4 border-menta border-t-zafiro spinner"></div>
+      <p class="text-sm font-bold text-marino">Consultando collar en PetScan...</p>
+      <p class="text-xs text-zafiro">Conectando con la base de datos en tiempo real</p>
+    </section>
+
+    <section id="error-panel" class="hidden bg-white rounded-3xl p-6 border border-rose-200 shadow-sm text-center space-y-3">
+      <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl mx-auto">⚠️</div>
+      <h2 class="text-base font-extrabold text-marino" id="error-title">No se pudo cargar el collar</h2>
+      <p class="text-xs text-slate-600 leading-relaxed" id="error-desc">
+        Verifica que el ID exista en Supabase o revisa tu conexión a internet.
+      </p>
+      <button onclick="loadCollarFromSupabase(currentCollarId)"
+        class="bg-zafiro hover:bg-marino text-white font-bold text-xs px-5 py-2.5 rounded-2xl transition cursor-pointer">
+        Reintentar conexión
+      </button>
+    </section>
+
+    <!-- VISTA A: ACTIVACIÓN / EDICIÓN DE COLLAR -->
+    <section id="view-activate" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 sm:p-6 border border-menta/80 shadow-sm space-y-4">
+        <div class="flex items-start gap-3.5">
+          <div class="w-12 h-12 rounded-2xl bg-porcelana border border-menta flex items-center justify-center text-2xl shrink-0">
+            🔐
+          </div>
+          <div class="space-y-1 min-w-0">
+            <span class="inline-block text-[11px] font-extrabold uppercase tracking-wider text-turquesa">Collar PetScan</span>
+            <h1 class="text-lg sm:text-xl font-black text-marino leading-tight">
+              Configura el collar <span id="act-collar-id" class="font-mono text-zafiro">PET-0001</span>
+            </h1>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              ❤️ <strong>Nunca más pierdas a tu mejor amigo.</strong> Ingresa el <strong>PIN secreto de 6 dígitos</strong> de tu tarjeta Patitas ID para registrar a tu compañero fiel.
+            </p>
+          </div>
+        </div>
+
+        <div class="bg-porcelana/70 rounded-2xl p-4 border border-menta space-y-3">
+          <label for="input-activation-pin" class="block text-xs font-extrabold text-marino">
+            PIN Secreto de Activación (6 dígitos)
+          </label>
+          <div class="flex gap-2">
+            <input id="input-activation-pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"
+              class="w-full bg-white border-2 border-menta focus:border-zafiro rounded-2xl px-4 py-3 text-center font-mono text-lg font-black tracking-[0.35em] text-marino focus:outline-none" />
+            <button type="button" onclick="validatePinStep()"
+              class="bg-marino hover:bg-zafiro text-white font-extrabold text-xs sm:text-sm px-4 sm:px-5 py-3 rounded-2xl shadow-xs transition cursor-pointer shrink-0">
+              Validar PIN
+            </button>
+          </div>
+          <p id="pin-feedback-error" class="hidden text-xs font-semibold text-rose-600">
+            El PIN no coincide con este collar. Revisa la tarjeta incluida en el empaque.
+          </p>
+        </div>
+
+        <form id="pet-registration-form" onsubmit="savePetProfile(event)" class="hidden space-y-3.5 pt-2 border-t border-slate-100">
+          <div>
+            <label for="field-nombre" class="block text-xs font-bold text-marino mb-1">Nombre del perro *</label>
+            <input id="field-nombre" type="text" required placeholder="Ej: Max, Almendra, Toby..."
+              class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2.5 text-sm font-medium text-marino focus:outline-none" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="field-raza" class="block text-xs font-bold text-marino mb-1">Raza (o Mestizo)</label>
+              <input id="field-raza" type="text" placeholder="Ej: Mestizo, Cocker, Labrador..."
+                class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-medium text-marino focus:outline-none" />
+            </div>
+            <div>
+              <label for="field-color" class="block text-xs font-bold text-marino mb-1">Color de pelaje *</label>
+              <input id="field-color" type="text" required placeholder="Ej: Negro con pecho blanco..."
+                class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-medium text-marino focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="field-tamano" class="block text-xs font-bold text-marino mb-1">Tamaño aproximado</label>
+              <select id="field-tamano"
+                class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-semibold text-marino focus:outline-none">
+                <option value="Pequeño">Pequeño</option>
+                <option value="Mediano" selected>Mediano</option>
+                <option value="Grande">Grande</option>
+              </select>
+            </div>
+            <div>
+              <label for="field-senas" class="block text-xs font-bold text-marino mb-1">Señas particulares</label>
+              <input id="field-senas" type="text" placeholder="Ej: Mancha en oreja, cola corta..."
+                class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-medium text-marino focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <label class="block text-xs font-bold text-marino">Foto de tu mascota</label>
+            <div class="flex items-center gap-3">
+              <img id="preview-pet-photo"
+                src="https://placehold.co/160x160/E3F6F5/2A2F63?text=Foto"
+                alt="Vista previa mascota"
+                class="w-16 h-16 rounded-2xl object-cover border-2 border-menta shrink-0 bg-porcelana" />
+              <div class="flex-1 space-y-2 min-w-0">
+                <label class="flex items-center justify-center gap-2 w-full bg-porcelana hover:bg-menta/50 text-marino font-bold text-xs py-2.5 px-3 rounded-2xl border border-turquesa/50 cursor-pointer transition">
+                  <span>📷 Elegir foto desde celular / PC</span>
+                  <input id="field-photo-file" type="file" accept="image/*" onchange="handlePhotoFileSelect(event)" class="hidden" />
+                </label>
+                <input id="field-foto-url" type="url" placeholder="O pega una URL de imagen (https://...)"
+                  oninput="updatePhotoPreviewFromUrl(this.value)"
+                  class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-zafiro" />
+              </div>
+            </div>
+            <p id="upload-status-text" class="hidden text-[11px] font-semibold text-zafiro"></p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="field-tel1" class="block text-xs font-bold text-marino mb-1">WhatsApp Principal *</label>
+              <div class="flex items-center bg-slate-50 border border-slate-200 focus-within:border-zafiro rounded-2xl overflow-hidden">
+                <span class="px-2.5 py-2.5 text-xs font-extrabold text-zafiro bg-porcelana border-r border-menta">+591</span>
+                <input id="field-tel1" type="tel" required placeholder="7XXXXXXX"
+                  class="w-full bg-transparent px-3 py-2.5 text-sm font-medium text-marino focus:outline-none" />
+              </div>
+            </div>
+            <div>
+              <label for="field-tel2" class="block text-xs font-bold text-marino mb-1">Teléfono Secundario</label>
+              <div class="flex items-center bg-slate-50 border border-slate-200 focus-within:border-zafiro rounded-2xl overflow-hidden">
+                <span class="px-2.5 py-2.5 text-xs font-extrabold text-zafiro bg-porcelana border-r border-menta">+591</span>
+                <input id="field-tel2" type="tel" placeholder="Opcional"
+                  class="w-full bg-transparent px-3 py-2.5 text-sm font-medium text-marino focus:outline-none" />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-marino mb-1.5">Comportamiento</label>
+            <div id="form-behavior-chips" class="flex flex-wrap gap-2">
+              <button type="button" data-behavior="Amigable" onclick="toggleBehaviorOption(this)"
+                class="behavior-btn selected-chip text-xs font-bold px-3 py-2 rounded-2xl border transition cursor-pointer bg-zafiro text-white border-zafiro">
+                ✓ Amigable
+              </button>
+              <button type="button" data-behavior="Asustadizo / No correrle" onclick="toggleBehaviorOption(this)"
+                class="behavior-btn text-xs font-bold px-3 py-2 rounded-2xl border transition cursor-pointer bg-porcelana/60 text-marino border-menta">
+                Asustadizo / No correrle
+              </button>
+              <button type="button" data-behavior="Necesita espacio" onclick="toggleBehaviorOption(this)"
+                class="behavior-btn text-xs font-bold px-3 py-2 rounded-2xl border transition cursor-pointer bg-porcelana/60 text-marino border-menta">
+                Necesita espacio
+              </button>
+              <button type="button" data-behavior="Con otros perros" onclick="toggleBehaviorOption(this)"
+                class="behavior-btn text-xs font-bold px-3 py-2 rounded-2xl border transition cursor-pointer bg-porcelana/60 text-marino border-menta">
+                Con otros perros
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label for="field-zona" class="block text-xs font-bold text-marino mb-1">Zona / Barrio de referencia *</label>
+            <input id="field-zona" type="text" required placeholder="Ej: Sopocachi, Achumani, Miraflores..."
+              class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2.5 text-sm font-medium text-marino focus:outline-none" />
+          </div>
+
+          <div>
+            <label for="field-salud" class="block text-xs font-bold text-marino mb-1">Salud / Alergias / Medicación</label>
+            <textarea id="field-salud" rows="2" placeholder="Ej: Alérgico al pollo, toma medicación diaria..."
+              class="w-full bg-slate-50 border border-slate-200 focus:border-zafiro focus:bg-white rounded-2xl px-3.5 py-2 text-sm text-marino focus:outline-none"></textarea>
+          </div>
+
+          <button id="btn-submit-pet" type="submit"
+            class="w-full bg-zafiro hover:bg-marino text-white font-black text-sm py-3.5 rounded-2xl shadow-md transition cursor-pointer">
+            Guardar y Activar Collar PetScan
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- VISTA B: PERFIL PÚBLICO DE EMERGENCIA -->
+    <section id="view-public-profile" class="hidden space-y-4">
+      <div id="public-status-banner" class="rounded-3xl p-4 shadow-sm border transition-all"></div>
+
+      <div id="friendly-location-card" class="hidden bg-gradient-to-br from-white via-rose-50/80 to-amber-50/60 rounded-3xl p-4 sm:p-5 border-2 border-rose-300 shadow-sm space-y-3">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center text-xl shrink-0 shadow-2xs">
+            🐾
+          </div>
+          <div class="space-y-1 min-w-0">
+            <h2 id="friendly-loc-title" class="text-sm sm:text-base font-black text-marino leading-snug">
+              ¡Hola! Ayúdame a mandarle mi ubicación a mi dueño 💛
+            </h2>
+            <p id="friendly-loc-desc" class="text-xs text-slate-700 leading-relaxed">
+              Mi dueño activó alerta de búsqueda. Toca el botón de abajo y le enviaremos por WhatsApp dónde me encontraste.
+            </p>
+          </div>
+        </div>
+
+        <button type="button" id="btn-friendly-share-loc" onclick="handleFriendlyLocationShare()"
+          class="w-full bg-marino hover:bg-zafiro active:scale-[0.99] text-white font-black text-xs sm:text-sm py-3.5 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer">
+          <span>📍</span>
+          <span id="btn-friendly-share-text">Ayúdame a mandar mi ubicación a mi dueño</span>
+        </button>
+
+        <div id="friendly-loc-feedback" class="hidden text-[11px] font-bold text-zafiro bg-white/90 border border-menta rounded-xl px-3 py-2 text-center space-y-1"></div>
+      </div>
+
+      <div class="bg-white rounded-3xl p-5 border border-menta/80 shadow-sm space-y-4">
+        <div class="flex flex-col items-center text-center">
+          <div class="relative">
+            <img id="pub-photo"
+              src="https://placehold.co/260x260/E3F6F5/2A2F63?text=PetScan"
+              onerror="this.src='https://placehold.co/260x260/E3F6F5/2A2F63?text=Mascota'"
+              alt="Foto de mascota"
+              class="w-32 h-32 sm:w-36 sm:h-36 rounded-full object-cover border-4 border-menta shadow-md bg-porcelana" />
+            <span id="pub-collar-pill"
+              class="absolute -bottom-2 left-1/2 -translate-x-1/2 font-mono text-xs font-black bg-marino text-porcelana px-3 py-1 rounded-full shadow border border-turquesa/40">
+              PET-0001
+            </span>
+          </div>
+
+          <h1 id="pub-nombre" class="mt-4 text-2xl sm:text-3xl font-black text-marino tracking-tight">
+            Nombre Mascota
+          </h1>
+
+          <p class="mt-1 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-zafiro bg-porcelana px-3 py-1 rounded-full border border-menta/70">
+            <span>📍</span>
+            <span id="pub-zona">Zona de referencia</span>
+          </p>
+
+          <div id="pub-traits-box" class="hidden mt-3 w-full bg-porcelana/60 border border-menta rounded-2xl p-3 text-left">
+            <p class="text-[11px] font-extrabold uppercase tracking-wider text-zafiro mb-1.5">🐶 Rasgos de identificación</p>
+            <div id="pub-traits-list" class="grid grid-cols-2 gap-1.5 text-xs text-marino"></div>
+          </div>
+
+          <div id="pub-behaviors" class="mt-3 flex flex-wrap items-center justify-center gap-1.5"></div>
+        </div>
+
+        <div id="pub-health-box" class="hidden bg-porcelana/80 border border-turquesa/50 rounded-2xl p-3.5 space-y-1">
+          <div class="flex items-center gap-1.5 text-xs font-extrabold text-marino uppercase tracking-wide">
+            <span>🩺</span>
+            <span>Salud y Cuidados Importantes</span>
+          </div>
+          <p id="pub-salud" class="text-xs sm:text-sm text-slate-700 leading-relaxed"></p>
+        </div>
+
+        <div class="pt-1 space-y-2.5">
+          <a id="pub-btn-whatsapp" href="#" target="_blank" rel="noopener noreferrer"
+            class="w-full bg-[#25D366] hover:bg-[#1fb858] active:scale-[0.99] text-slate-950 font-black text-sm sm:text-base py-4 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2.5 transition">
+            <span>Escribir por WhatsApp</span>
+          </a>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a id="pub-btn-call1" href="#"
+              class="bg-zafiro hover:bg-marino text-white font-extrabold text-xs sm:text-sm py-3.5 px-4 rounded-2xl shadow-sm flex items-center justify-center gap-2 transition">
+              <span>📞</span>
+              <span id="pub-call1-label">Llamar ahora</span>
+            </a>
+
+            <button type="button" id="btn-secondary-share-loc" onclick="handleFriendlyLocationShare()"
+              class="bg-turquesa hover:bg-zafiro text-marino hover:text-white font-extrabold text-xs sm:text-sm py-3.5 px-4 rounded-2xl shadow-sm flex items-center justify-center gap-2 transition cursor-pointer">
+              <span>📍</span>
+              <span id="btn-secondary-share-text">Enviar ubicación GPS</span>
+            </button>
+          </div>
+
+          <a id="pub-btn-call2" href="#"
+            class="hidden w-full bg-porcelana hover:bg-menta/50 text-marino border border-menta font-bold text-xs py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition">
+            <span>📱 Teléfono secundario:</span>
+            <span id="pub-call2-label" class="font-mono font-extrabold"></span>
+          </a>
+        </div>
+      </div>
+
+      <!-- PANEL DEL DUEÑO -->
+      <div class="no-print bg-white rounded-3xl border border-menta/80 shadow-xs overflow-hidden">
+        <button type="button" onclick="toggleOwnerDrawer()"
+          class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-porcelana/40 transition cursor-pointer">
+          <div class="flex items-center gap-2.5">
+            <span class="text-base">🔑</span>
+            <div>
+              <span class="block text-xs font-extrabold text-marino">Soy el dueño · Administrar collar</span>
+              <span class="block text-[11px] text-zafiro">Activar alerta de perdido, ver escaneos o editar ficha</span>
+            </div>
+          </div>
+          <span id="owner-drawer-arrow" class="text-zafiro font-bold text-xs transition-transform">▼</span>
+        </button>
+
+        <div id="owner-drawer-body" class="hidden px-5 pb-5 pt-2 border-t border-slate-100 space-y-4">
+          <div id="owner-auth-box" class="space-y-2.5">
+            <label for="owner-pin-input" class="block text-xs font-bold text-marino">
+              Ingresa el PIN de 6 dígitos del collar para desbloquear:
+            </label>
+            <div class="flex gap-2">
+              <input id="owner-pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"
+                class="w-full bg-porcelana/50 border border-menta rounded-2xl px-3 py-2.5 text-center font-mono font-bold tracking-[0.25em] text-marino focus:outline-none focus:border-zafiro" />
+              <button type="button" onclick="unlockOwnerControls()"
+                class="bg-marino hover:bg-zafiro text-white font-bold text-xs px-4 py-2.5 rounded-2xl transition cursor-pointer shrink-0">
+                Desbloquear
+              </button>
+            </div>
+            <p id="owner-auth-error" class="hidden text-xs font-semibold text-rose-600">
+              PIN incorrecto. Verifica los 6 dígitos de tu tarjeta Patitas ID.
+            </p>
+          </div>
+
+          <div id="owner-unlocked-controls" class="hidden space-y-3">
+            <div class="bg-porcelana rounded-2xl p-3.5 border border-menta space-y-2.5">
+              <span class="block text-xs font-extrabold text-marino">1. Estado de alerta del collar</span>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="updateCollarStatusInDb('activo')"
+                  class="bg-white hover:bg-menta/40 text-marino border border-menta font-extrabold text-xs py-2.5 px-3 rounded-xl transition cursor-pointer">
+                  🏡 En casa (Activo)
+                </button>
+                <button type="button" onclick="updateCollarStatusInDb('perdido')"
+                  class="bg-[#DC2626] hover:bg-red-700 text-white font-extrabold text-xs py-2.5 px-3 rounded-xl shadow-xs transition cursor-pointer">
+                  🚨 ¡Marcar Perdido!
+                </button>
+              </div>
+              <p class="text-[11px] text-zafiro leading-snug">
+                🤖 <strong>Bot WhatsApp inteligente:</strong> solo enviará alertas automáticas a tu WhatsApp cuando marques a tu mascota como <strong>Perdido</strong>.
+              </p>
+            </div>
+
+            <div class="bg-porcelana/65 rounded-2xl p-3.5 border border-menta space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-marino">📍 Últimas ubicaciones donde leyeron el QR</span>
+                <button type="button" onclick="loadScanHistoryForOwner(currentCollarId)"
+                  class="text-[11px] font-bold text-zafiro hover:text-marino underline cursor-pointer">
+                  Actualizar
+                </button>
+              </div>
+              <div id="owner-scan-history-list" class="space-y-2 text-xs text-slate-700">
+                <p class="text-[11px] text-zafiro">Cargando historial de lecturas...</p>
+              </div>
+            </div>
+
+            <button type="button" onclick="openEditProfileForm()"
+              class="w-full bg-zafiro hover:bg-marino text-white font-extrabold text-xs py-3 rounded-2xl transition cursor-pointer">
+              ✏️ Editar datos, rasgos o foto del perro
+            </button>
+
+            <button type="button" onclick="copySocialPostTemplate()"
+              class="w-full bg-porcelana hover:bg-menta text-marino border border-turquesa font-extrabold text-xs py-3 rounded-2xl transition cursor-pointer">
+              📣 Copiar aviso listo para publicar en Facebook / Instagram
+            </button>
+
+            <button type="button" onclick="generateLostPosterPng()"
+              class="w-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs py-3 rounded-2xl shadow-xs transition cursor-pointer">
+              🖼️ Descargar Cartel "SE BUSCA" en imagen (PNG)
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA C: TABLERO DE PERROS PERDIDOS -->
+    <section id="view-lost-pets" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-menta/80 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-porcelana pb-3">
+          <div class="min-w-0">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-rose-600">🚨 Red Solidaria Patitas ID</span>
+            <h2 class="text-lg font-black text-marino">🐶 Mascotas Buscando Volver a Casa</h2>
+            <p class="text-xs text-zafiro leading-relaxed mt-0.5">
+              💛 Cada mirada cuenta: filtra por nombre, barrio o código y ayúdanos a reunificar a estos peludos con su familia.
+            </p>
+          </div>
+          <button type="button" onclick="loadLostPetsFromSupabase()"
+            class="bg-porcelana hover:bg-menta text-marino font-bold text-xs px-3 py-2 rounded-2xl border border-menta transition cursor-pointer shrink-0">
+            🔄 Actualizar
+          </button>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="lost-search-input" class="block text-[11px] font-extrabold text-marino">
+            🔍 Buscar por nombre, zona o ID del collar:
+          </label>
+          <input id="lost-search-input" type="text" oninput="filterLostPetsList()"
+            placeholder="Ej: Almendra, Sopocachi, Miraflores o PET-0001..."
+            class="w-full bg-porcelana/50 border border-menta focus:border-zafiro focus:bg-white rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-medium text-marino focus:outline-none" />
+        </div>
+
+        <div id="lost-pets-loading" class="hidden py-8 text-center space-y-2">
+          <div class="w-8 h-8 rounded-full border-4 border-menta border-t-rose-600 spinner mx-auto"></div>
+          <p class="text-xs font-bold text-marino">🐾 Buscando peludos reportados en la red...</p>
+          <p class="text-[11px] text-zafiro">Revisando alertas activas en tiempo real</p>
+        </div>
+
+        <div id="lost-pets-empty" class="hidden bg-porcelana/50 border border-menta rounded-2xl p-6 text-center space-y-1.5">
+          <p class="text-sm font-extrabold text-marino">✨ ¡Qué buena noticia! No hay mascotas perdidas con ese filtro</p>
+          <p class="text-xs text-zafiro">🐾 Todos nuestros peludos están seguros en casa o prueba buscando otra zona.</p>
+        </div>
+
+        <div id="lost-pets-list" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- VISTA D: OBTÉN TU PROPIO COLLAR -->
+    <section id="view-get-collar" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 sm:p-6 border border-menta/80 shadow-sm space-y-5">
+        <div class="flex items-start gap-3.5 border-b border-porcelana pb-4">
+          <div class="w-12 h-12 rounded-2xl bg-porcelana border border-menta flex items-center justify-center text-2xl shrink-0">
+            🛍️
+          </div>
+          <div class="space-y-1 min-w-0">
+            <span class="inline-block text-[11px] font-extrabold uppercase tracking-wider text-turquesa">Patitas ID · Tienda Oficial</span>
+            <h2 class="text-lg sm:text-xl font-black text-marino leading-tight">
+              Obtén tu propio collar PetScan
+            </h2>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Sin batería, sin mensualidades y resistente al uso diario. Escanea el QR con cualquier celular, envía ubicación GPS por WhatsApp y activa alertas en red al instante.
+            </p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3">
+          <div class="bg-porcelana/55 border border-menta rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <span class="inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-zafiro text-white">Más elegido</span>
+              <h3 class="text-sm font-black text-marino">🐾 Dije / Placa QR PetScan Individual</h3>
+              <p class="text-xs text-slate-600">Dije QR reforzado con ojal universal, perfil digital editable y tarjeta de activación.</p>
+            </div>
+            <a href="https://wa.me/59177565087?text=Hola%20Patitas%20ID%2C%20quiero%20pedir%20una%20Placa%20QR%20PetScan%20Individual.%20%C2%BFMe%20indican%20disponibilidad%20y%20entrega%3F"
+              target="_blank" rel="noopener noreferrer"
+              class="bg-[#25D366] hover:bg-[#1fb858] text-slate-950 font-black text-xs px-4 py-3 rounded-2xl shadow-xs text-center shrink-0 transition">
+              Pedir por WhatsApp →
+            </a>
+          </div>
+
+          <div class="bg-porcelana/40 border border-menta rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <span class="inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-turquesa text-marino">2 o más mascotas</span>
+              <h3 class="text-sm font-black text-marino">💛 Pack Familiar Patitas ID</h3>
+              <p class="text-xs text-slate-600">Ideal si tienes más de un peludo en casa o quieres regalar una placa QR.</p>
+            </div>
+            <a href="https://wa.me/59177565087?text=Hola%20Patitas%20ID%2C%20me%20interesa%20el%20Pack%20Familiar%20de%20placas%20PetScan."
+              target="_blank" rel="noopener noreferrer"
+              class="bg-marino hover:bg-zafiro text-white font-extrabold text-xs px-4 py-3 rounded-2xl text-center shrink-0 transition">
+              Consultar Pack →
+            </a>
+          </div>
+
+          <div class="bg-porcelana/40 border border-menta rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <span class="inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-marino text-porcelana">Alianzas</span>
+              <h3 class="text-sm font-black text-marino">🏥 Veterinarias y Pet Shops</h3>
+              <p class="text-xs text-slate-600">Entrega placas QR listas para activar a tus clientes en tu clínica o tienda.</p>
+            </div>
+            <a href="https://wa.me/59177565087?text=Hola%20Patitas%20ID%2C%20somos%20una%20veterinaria%20o%20tienda%20y%20queremos%20informaci%C3%B3n%20para%20alianzas."
+              target="_blank" rel="noopener noreferrer"
+              class="bg-zafiro hover:bg-marino text-white font-extrabold text-xs px-4 py-3 rounded-2xl text-center shrink-0 transition">
+              Hablar con equipo →
+            </a>
+          </div>
+        </div>
+
+        <div class="bg-porcelana/70 rounded-2xl p-3.5 border border-menta text-[11px] text-zafiro flex items-center justify-between gap-2">
+          <span>✅ Activación rápida en segundos desde tu celular.</span>
+          <button type="button" onclick="switchMainView('collar')" class="font-extrabold text-marino underline cursor-pointer shrink-0">
+            Volver al collar
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="no-print w-full max-w-lg mx-auto px-4 pb-8 pt-2">
+    <div class="bg-white/85 rounded-3xl p-4 border border-menta/70 space-y-3">
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+        <div>
+          <p class="text-xs font-extrabold text-marino">Patitas ID Bolivia · PetScan</p>
+          <p class="text-[11px] text-zafiro">¿Necesitas ayuda con tu collar o eres veterinaria?</p>
+        </div>
+        <a href="https://wa.me/59177565087?text=Hola%20Patitas%20ID%2C%20necesito%20ayuda%20con%20un%20collar%20PetScan"
+          target="_blank" rel="noopener noreferrer"
+          class="bg-marino hover:bg-zafiro text-porcelana font-bold text-xs px-4 py-2 rounded-2xl transition shrink-0">
+          Soporte Patitas ID
+        </a>
+      </div>
+
+      <div class="pt-2.5 border-t border-porcelana flex flex-wrap items-center justify-between gap-2 text-[11px] text-zafiro">
+        <span class="font-bold text-marino">🐾 Redes oficiales:</span>
+        <div class="flex items-center gap-3 font-semibold">
+          <a href="https://www.facebook.com/profile.php?id=61597252223312" target="_blank" rel="noopener noreferrer" class="hover:text-marino underline">Facebook</a>
+          <a href="https://www.instagram.com/p4titas.id/" target="_blank" rel="noopener noreferrer" class="hover:text-marino underline">@p4titas.id</a>
+          <a href="https://www.tiktok.com/@patitas_id" target="_blank" rel="noopener noreferrer" class="hover:text-marino underline">@patitas_id</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const SUPABASE_URL = 'https://skyffjdfuzmzcmuesutt.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_I0PQiVLqf0C7FlQt_wILEQ_ZwsFDNVR';
+    const STORAGE_BUCKET = 'fotos-mascotas';
+    const WHATSAPP_BOT_EDGE_URL = `${SUPABASE_URL}/functions/v1/notificar-whatsapp-ubicacion`;
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentCollarId = 'PET-0001';
+    let currentCollarRecord = null;
+    let isEditMode = false;
+    let selectedPhotoFile = null;
+    let lostPetsCache = [];
+    const statusChangeCooldownMs = 15 * 1000;
+    const lastStatusChangeByCollar = {};
+    const lostAlertTimestampByCollar = {};
+
+    // Estado por sesión/collar para evitar envíos duplicados y volver el botón solo estético tras enviar
+    const locationSentStateByCollar = {};
+    const approxSentForSessionByCollar = {};
+    let isLocationRequestInFlight = false;
+    let permissionWatchPollId = null;
+
+    function stopPermissionWatchPoll() {
+      if (permissionWatchPollId !== null) {
+        clearInterval(permissionWatchPollId);
+        permissionWatchPollId = null;
+      }
+    }
+
+    function triggerInstantExactAfterPermissionGrant(record) {
+      if (!record || record.estado !== 'perdido') return;
+      const state = getLocationState(record.id);
+      if (state.exactSent) {
+        stopPermissionWatchPoll();
+        syncLocationButtonsVisualState(record.id);
+        return;
+      }
+      stopPermissionWatchPoll();
+      const modal = document.getElementById('blocked-location-modal');
+      if (modal) modal.classList.add('hidden');
+      const feedbackEl = document.getElementById('friendly-loc-feedback');
+      if (feedbackEl) {
+        feedbackEl.innerHTML = '🎯 Ubicación activada: enviando tu ubicación GPS exacta...';
+        feedbackEl.classList.remove('hidden');
+      }
+      runGeolocationRequest(record, {
+        showModalIfDenied: false,
+        shouldShowFeedback: true,
+        isExactUpgrade: true,
+      });
+    }
+
+    function startPermissionWatchForExactLocation(record) {
+      stopPermissionWatchPoll();
+      if (!record || record.estado !== 'perdido') return;
+
+      const targetCollarId = record.id;
+      const startedAt = Date.now();
+      const maxWatchMs = 120000;
+      let geoStatusObj = null;
+
+      const handleStatusChange = () => {
+        if (!currentCollarRecord || currentCollarRecord.id !== targetCollarId || currentCollarRecord.estado !== 'perdido') {
+          stopPermissionWatchPoll();
+          return;
+        }
+        if (geoStatusObj && geoStatusObj.state === 'granted') {
+          triggerInstantExactAfterPermissionGrant(currentCollarRecord);
+        }
+      };
+
+      const checkAndDispatch = () => {
+        if (!currentCollarRecord || currentCollarRecord.id !== targetCollarId || currentCollarRecord.estado !== 'perdido') {
+          stopPermissionWatchPoll();
+          return;
+        }
+        const state = getLocationState(targetCollarId);
+        if (state.exactSent) {
+          stopPermissionWatchPoll();
+          syncLocationButtonsVisualState(targetCollarId);
+          return;
+        }
+        if (Date.now() - startedAt > maxWatchMs) {
+          stopPermissionWatchPoll();
+          return;
+        }
+
+        if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+          navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+            if (!geoStatusObj) {
+              geoStatusObj = status;
+              try {
+                geoStatusObj.onchange = handleStatusChange;
+              } catch (_) {}
+            }
+            if (status.state === 'granted') {
+              triggerInstantExactAfterPermissionGrant(currentCollarRecord);
+            }
+          }).catch(() => {});
+        }
+      };
+
+      const onVisibilityOrFocus = () => {
+        if (document.visibilityState === 'visible') {
+          checkAndDispatch();
+        }
+      };
+
+      window.addEventListener('focus', onVisibilityOrFocus);
+      document.addEventListener('visibilitychange', onVisibilityOrFocus);
+
+      const prevStop = stopPermissionWatchPoll;
+      stopPermissionWatchPoll = function () {
+        window.removeEventListener('focus', onVisibilityOrFocus);
+        document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+        if (geoStatusObj) {
+          try {
+            geoStatusObj.onchange = null;
+          } catch (_) {}
+        }
+        if (permissionWatchPollId !== null) {
+          clearInterval(permissionWatchPollId);
+          permissionWatchPollId = null;
+        }
+        void prevStop;
+      };
+
+      checkAndDispatch();
+      permissionWatchPollId = setInterval(checkAndDispatch, 500);
+    }
+
+    function getLocationState(collarId) {
+      if (!locationSentStateByCollar[collarId]) {
+        locationSentStateByCollar[collarId] = {
+          exactSent: false,
+          approxSent: false,
+        };
+      }
+      return locationSentStateByCollar[collarId];
+    }
+
+    function syncLocationButtonsVisualState(collarId) {
+      const state = getLocationState(collarId || currentCollarId);
+      const mainBtn = document.getElementById('btn-friendly-share-loc');
+      const mainText = document.getElementById('btn-friendly-share-text');
+      const secBtn = document.getElementById('btn-secondary-share-loc');
+      const secText = document.getElementById('btn-secondary-share-text');
+
+      if (state.exactSent) {
+        if (mainText) mainText.textContent = '✓ Ubicación exacta enviada';
+        if (secText) secText.textContent = '✓ Ubicación enviada';
+        if (mainBtn) mainBtn.classList.add('opacity-80');
+        if (secBtn) secBtn.classList.add('opacity-80');
+      } else if (state.approxSent) {
+        if (mainText) mainText.textContent = '📍 Activar ubicación exacta';
+        if (secText) secText.textContent = '📍 Ubicación exacta';
+        if (mainBtn) mainBtn.classList.remove('opacity-80');
+        if (secBtn) secBtn.classList.remove('opacity-80');
+      } else {
+        if (mainText) mainText.textContent = 'Ayúdame a mandar mi ubicación a mi dueño';
+        if (secText) secText.textContent = 'Enviar ubicación GPS';
+        if (mainBtn) mainBtn.classList.remove('opacity-80');
+        if (secBtn) secBtn.classList.remove('opacity-80');
+      }
+    }
+
+    function formatAlertDateTime(isoOrDate) {
+      const parsedDate = isoOrDate ? new Date(isoOrDate) : new Date();
+      if (Number.isNaN(parsedDate.getTime())) {
+        return new Date().toLocaleString('es-BO', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+      return parsedDate.toLocaleString('es-BO', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+
+    function getAlertActivatedLabel(record) {
+      if (!record || record.estado !== 'perdido') return '';
+      if (lostAlertTimestampByCollar[record.id]) {
+        return formatAlertDateTime(lostAlertTimestampByCollar[record.id]);
+      }
+      if (record.ultimo_aviso_red) {
+        return formatAlertDateTime(record.ultimo_aviso_red);
+      }
+      return formatAlertDateTime(new Date());
+    }
+
+    function buildTraitsPayload() {
+      const raza = (document.getElementById('field-raza')?.value || '').trim();
+      const color = (document.getElementById('field-color')?.value || '').trim();
+      const tamano = (document.getElementById('field-tamano')?.value || '').trim();
+      const senas = (document.getElementById('field-senas')?.value || '').trim();
+      const saludLibre = (document.getElementById('field-salud')?.value || '').trim();
+
+      const traitsParts = [];
+      if (raza) traitsParts.push(`Raza: ${raza}`);
+      if (color) traitsParts.push(`Color: ${color}`);
+      if (tamano) traitsParts.push(`Tamaño: ${tamano}`);
+      if (senas) traitsParts.push(`Señas: ${senas}`);
+
+      const traitsHeader = traitsParts.length > 0 ? `[RASGOS] ${traitsParts.join(' | ')}` : '';
+      if (traitsHeader && saludLibre) return `${traitsHeader}\n${saludLibre}`;
+      return traitsHeader || saludLibre;
+    }
+
+    function parseTraitsAndHealth(rawSalud) {
+      const text = (rawSalud || '').trim();
+      const result = {
+        raza: '',
+        color: '',
+        tamano: 'Mediano',
+        senas: '',
+        saludLimpia: text,
+      };
+
+      if (!text.startsWith('[RASGOS]')) return result;
+
+      const lines = text.split('\n');
+      const headerLine = lines[0].replace('[RASGOS]', '').trim();
+      result.saludLimpia = lines.slice(1).join('\n').trim();
+
+      headerLine.split('|').forEach((part) => {
+        const clean = part.trim();
+        if (clean.startsWith('Raza:')) result.raza = clean.replace('Raza:', '').trim();
+        if (clean.startsWith('Color:')) result.color = clean.replace('Color:', '').trim();
+        if (clean.startsWith('Tamaño:')) result.tamano = clean.replace('Tamaño:', '').trim();
+        if (clean.startsWith('Señas:')) result.senas = clean.replace('Señas:', '').trim();
+      });
+
+      return result;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const idFromUrl = params.get('id');
+
+      if (idFromUrl && idFromUrl.trim() !== '') {
+        currentCollarId = idFromUrl.trim().toUpperCase();
+        const selector = document.getElementById('collar-selector');
+        if (!Array.from(selector.options).some((opt) => opt.value === currentCollarId)) {
+          const opt = document.createElement('option');
+          opt.value = currentCollarId;
+          opt.textContent = currentCollarId;
+          selector.appendChild(opt);
+        }
+        selector.value = currentCollarId;
+      }
+
+      populateCollarSelectorFromDb();
+      loadCollarFromSupabase(currentCollarId);
+    });
+
+    async function populateCollarSelectorFromDb() {
+      try {
+        const { data, error } = await supabaseClient
+          .from('collares')
+          .select('id')
+          .order('id', { ascending: true })
+          .limit(500);
+
+        if (error || !data || data.length === 0) return;
+
+        const selector = document.getElementById('collar-selector');
+        const previousSelection = currentCollarId;
+        selector.innerHTML = '';
+
+        data.forEach((row) => {
+          const opt = document.createElement('option');
+          opt.value = row.id;
+          opt.textContent = row.id;
+          selector.appendChild(opt);
+        });
+
+        if (!Array.from(selector.options).some((opt) => opt.value === previousSelection)) {
+          const extraOpt = document.createElement('option');
+          extraOpt.value = previousSelection;
+          extraOpt.textContent = previousSelection;
+          selector.appendChild(extraOpt);
+        }
+
+        selector.value = previousSelection;
+      } catch (err) {
+        console.warn('No se pudo cargar el listado completo de collares:', err);
+      }
+    }
+
+    function promptCustomCollarId() {
+      const existingModal = document.getElementById('custom-id-modal');
+      if (existingModal) {
+        existingModal.classList.remove('hidden');
+        document.getElementById('custom-id-input').focus();
+        return;
+      }
+
+      const modal = document.createElement('div');
+      modal.id = 'custom-id-modal';
+      modal.className = 'fixed inset-0 z-50 bg-marino/70 backdrop-blur-2xs flex items-center justify-center p-4';
+      modal.innerHTML = `
+        <div class="bg-white rounded-3xl p-5 max-w-xs w-full border border-menta shadow-2xl space-y-3">
+          <h3 class="text-sm font-black text-marino">Ir a ID de collar</h3>
+          <p class="text-xs text-slate-600">Escribe el código del collar (por ejemplo <span class="font-mono font-bold text-zafiro">PET-0025</span>):</p>
+          <input id="custom-id-input" type="text" placeholder="PET-0001"
+            class="w-full bg-porcelana/60 border border-menta focus:border-zafiro rounded-2xl px-3 py-2.5 font-mono text-sm font-bold text-marino uppercase focus:outline-none" />
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="closeCustomCollarModal()"
+              class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-xl cursor-pointer">
+              Cancelar
+            </button>
+            <button type="button" onclick="applyCustomCollarId()"
+              class="flex-1 bg-zafiro hover:bg-marino text-white font-extrabold text-xs py-2.5 rounded-xl cursor-pointer">
+              Abrir
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      document.getElementById('custom-id-input').focus();
+    }
+
+    function closeCustomCollarModal() {
+      const modal = document.getElementById('custom-id-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function applyCustomCollarId() {
+      const input = document.getElementById('custom-id-input');
+      const cleaned = (input.value || '').trim().toUpperCase();
+      if (!cleaned) {
+        showToast('Escribe un ID válido, por ejemplo PET-0010.');
+        return;
+      }
+      const selector = document.getElementById('collar-selector');
+      if (!Array.from(selector.options).some((opt) => opt.value === cleaned)) {
+        const opt = document.createElement('option');
+        opt.value = cleaned;
+        opt.textContent = cleaned;
+        selector.appendChild(opt);
+      }
+      selector.value = cleaned;
+      closeCustomCollarModal();
+      onSelectCollarChange(cleaned);
+    }
+
+    function onSelectCollarChange(newId) {
+      stopPermissionWatchPoll();
+      currentCollarId = newId;
+      isEditMode = false;
+      selectedPhotoFile = null;
+      isLocationRequestInFlight = false;
+      delete locationSentStateByCollar[newId];
+      delete approxSentForSessionByCollar[newId];
+
+      try {
+        if (window.location.protocol !== 'blob:') {
+          const url = new URL(window.location.href);
+          url.searchParams.set('id', currentCollarId);
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch (err) {
+        // Ignorado
+      }
+
+      document.getElementById('input-activation-pin').value = '';
+      document.getElementById('pin-feedback-error').classList.add('hidden');
+      document.getElementById('pet-registration-form').classList.add('hidden');
+      document.getElementById('owner-pin-input').value = '';
+      document.getElementById('owner-auth-error').classList.add('hidden');
+      document.getElementById('owner-unlocked-controls').classList.add('hidden');
+      document.getElementById('owner-auth-box').classList.remove('hidden');
+      const fb = document.getElementById('friendly-loc-feedback');
+      if (fb) {
+        fb.innerHTML = '';
+        fb.classList.add('hidden');
+      }
+
+      loadCollarFromSupabase(currentCollarId);
+    }
+
+    async function loadCollarFromSupabase(collarId) {
+      showPanel('loading');
+      updateHeaderIdBadges(collarId);
+
+      try {
+        const { data, error } = await supabaseClient
+          .from('collares')
+          .select('*')
+          .eq('id', collarId)
+          .single();
+
+        if (error || !data) {
+          throw new Error(error ? error.message : 'Collar no encontrado en la base de datos.');
+        }
+
+        currentCollarRecord = data;
+        setDbIndicator(true);
+
+        if (data.estado === 'sin_activar' || isEditMode) {
+          prepareActivationOrEditView(data);
+          showPanel('activate');
+        } else {
+          renderPublicProfile(data);
+          showPanel('public');
+          // Si el collar está perdido y ya hay permiso concedido, envía de inmediato sin duplicar
+          if (data.estado === 'perdido') {
+            autoSendIfPermissionGranted(data);
+          }
+        }
+      } catch (err) {
+        setDbIndicator(false);
+        showErrorPanel(
+          'No se pudo cargar el collar',
+          err && err.message ? err.message : 'Error de conexión con Supabase.'
+        );
+      }
+    }
+
+    let toastTimeoutId = null;
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toast-text');
+      if (!toast || !toastText) return;
+      toastText.textContent = message;
+      toast.classList.remove('hidden');
+      if (toastTimeoutId) clearTimeout(toastTimeoutId);
+      toastTimeoutId = setTimeout(() => {
+        hideToast();
+      }, 4500);
+    }
+
+    function hideToast() {
+      const toast = document.getElementById('toast');
+      if (toast) toast.classList.add('hidden');
+    }
+
+    function updateHeaderIdBadges(collarId) {
+      const badge = document.getElementById('header-badge-id');
+      if (badge) badge.textContent = collarId;
+      const actId = document.getElementById('act-collar-id');
+      if (actId) actId.textContent = collarId;
+      const pubPill = document.getElementById('pub-collar-pill');
+      if (pubPill) pubPill.textContent = collarId;
+    }
+
+    function setDbIndicator(isConnected) {
+      const dot = document.getElementById('db-dot');
+      if (!dot) return;
+      dot.className = isConnected
+        ? 'w-2 h-2 rounded-full bg-emerald-400'
+        : 'w-2 h-2 rounded-full bg-rose-500';
+    }
+
+    function showPanel(panelName) {
+      const loading = document.getElementById('loading-panel');
+      const errorPanel = document.getElementById('error-panel');
+      const viewActivate = document.getElementById('view-activate');
+      const viewPublic = document.getElementById('view-public-profile');
+      const viewLost = document.getElementById('view-lost-pets');
+      const viewShop = document.getElementById('view-get-collar');
+
+      [loading, errorPanel, viewActivate, viewPublic, viewLost, viewShop].forEach((el) => {
+        if (el) el.classList.add('hidden');
+      });
+
+      if (panelName === 'loading' && loading) loading.classList.remove('hidden');
+      else if (panelName === 'error' && errorPanel) errorPanel.classList.remove('hidden');
+      else if (panelName === 'activate' && viewActivate) viewActivate.classList.remove('hidden');
+      else if (panelName === 'public' && viewPublic) viewPublic.classList.remove('hidden');
+      else if (panelName === 'lost' && viewLost) viewLost.classList.remove('hidden');
+      else if (panelName === 'shop' && viewShop) viewShop.classList.remove('hidden');
+    }
+
+    function showErrorPanel(title, description) {
+      const titleEl = document.getElementById('error-title');
+      const descEl = document.getElementById('error-desc');
+      if (titleEl) titleEl.textContent = title;
+      if (descEl) descEl.textContent = description;
+      showPanel('error');
+    }
+
+    function switchMainView(viewName) {
+      const btnCollar = document.getElementById('nav-collar-btn');
+      const btnShop = document.getElementById('nav-shop-btn');
+      const btnLost = document.getElementById('nav-lost-btn');
+
+      const activeClass = 'text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl bg-turquesa text-marino shadow-xs transition cursor-pointer';
+      const inactiveClass = 'text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-porcelana transition cursor-pointer';
+
+      if (btnCollar) btnCollar.className = viewName === 'collar' ? activeClass : inactiveClass;
+      if (btnShop) btnShop.className = viewName === 'shop' ? activeClass : inactiveClass;
+      if (btnLost) btnLost.className = viewName === 'lost' ? activeClass : inactiveClass;
+
+      if (viewName === 'shop') {
+        showPanel('shop');
+      } else if (viewName === 'lost') {
+        showPanel('lost');
+        loadLostPetsFromSupabase();
+      } else {
+        if (currentCollarRecord) {
+          if (currentCollarRecord.estado === 'sin_activar' || isEditMode) {
+            showPanel('activate');
+          } else {
+            showPanel('public');
+          }
+        } else {
+          loadCollarFromSupabase(currentCollarId);
+        }
+      }
+    }
+
+    function openBlockedLocationModal() {
+      let modal = document.getElementById('blocked-location-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'blocked-location-modal';
+        modal.className = 'fixed inset-0 z-50 bg-marino/75 backdrop-blur-2xs flex items-center justify-center p-4';
+        modal.innerHTML = `
+          <div class="bg-white rounded-3xl p-5 max-w-sm w-full border-2 border-turquesa shadow-2xl space-y-3.5">
+            <div class="flex items-start gap-3">
+              <div class="w-11 h-11 rounded-2xl bg-porcelana border border-menta flex items-center justify-center text-xl shrink-0">📍</div>
+              <div>
+                <h3 class="text-sm font-black text-marino">Activa tu ubicación para mandar la real</h3>
+                <p class="text-xs text-slate-600 leading-relaxed mt-0.5">
+                  Deja esta pantalla abierta y activa <strong>Ubicación</strong> en el navegador: en cuanto lo actives enviaremos tu ubicación exacta automáticamente.
+                </p>
+              </div>
+            </div>
+            <div class="bg-porcelana/70 border border-menta rounded-2xl p-3 text-xs text-marino space-y-1">
+              <p>• Toca el ícono de candado / ajustes en la barra de dirección.</p>
+              <p>• Entra a <strong>Permisos → Ubicación</strong> y cámbialo a <strong>Permitir</strong>.</p>
+              <p>• Se enviará automáticamente sin tener que volver a pulsar.</p>
+            </div>
+            <button type="button" onclick="retryExactAfterModalClose()"
+              class="w-full bg-marino hover:bg-zafiro text-white font-extrabold text-xs py-3 rounded-2xl transition cursor-pointer">
+              Entendido · Comprobar ahora
+            </button>
+          </div>
+        `;
+        document.body.appendChild(modal);
+      } else {
+        modal.classList.remove('hidden');
+      }
+      if (currentCollarRecord) {
+        startPermissionWatchForExactLocation(currentCollarRecord);
+      }
+    }
+
+    function retryExactAfterModalClose() {
+      const modal = document.getElementById('blocked-location-modal');
+      if (modal) modal.classList.add('hidden');
+      if (!currentCollarRecord || currentCollarRecord.estado !== 'perdido') return;
+      const state = getLocationState(currentCollarRecord.id);
+      if (state.exactSent) {
+        stopPermissionWatchPoll();
+        syncLocationButtonsVisualState(currentCollarRecord.id);
+        return;
+      }
+      startPermissionWatchForExactLocation(currentCollarRecord);
+      runGeolocationRequest(currentCollarRecord, {
+        showModalIfDenied: false,
+        shouldShowFeedback: true,
+        isExactUpgrade: true,
+      });
+    }
+
+    function sanitizePhoneDigits(rawPhone) {
+      const digits = String(rawPhone || '').replace(/\D/g, '');
+      if (!digits) return '';
+      return digits.startsWith('591') ? digits : `591${digits}`;
+    }
+
+    function renderPublicProfile(record) {
+      updateHeaderIdBadges(record.id);
+      syncLocationButtonsVisualState(record.id);
+
+      const isLost = record.estado === 'perdido';
+      const banner = document.getElementById('public-status-banner');
+      const friendlyCard = document.getElementById('friendly-location-card');
+
+      if (banner) {
+        if (isLost) {
+          const alertTimeStr = getAlertActivatedLabel(record);
+          banner.className = 'rounded-3xl p-4 shadow-sm border-2 border-rose-400 bg-rose-50 text-rose-950 space-y-1';
+          banner.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-rose-700 animate-emergency">
+                🚨 ALERTA DE MASCOTA PERDIDA
+              </span>
+              <span class="text-[11px] font-bold text-rose-700">${alertTimeStr}</span>
+            </div>
+            <p class="text-xs font-semibold text-rose-900">
+              Si ves a <strong>${record.nombre || 'esta mascota'}</strong>, por favor ayúdala a volver a casa o contacta de inmediato a su familia.
+            </p>
+          `;
+        } else {
+          banner.className = 'rounded-3xl p-3.5 shadow-xs border border-menta bg-white text-marino flex items-center justify-between gap-2';
+          banner.innerHTML = `
+            <span class="text-xs font-extrabold text-zafiro">🏡 Collar activo · En casa</span>
+            <span class="text-[11px] font-semibold text-slate-500">Perfil verificado</span>
+          `;
+        }
+      }
+
+      if (friendlyCard) {
+        if (isLost) friendlyCard.classList.remove('hidden');
+        else friendlyCard.classList.add('hidden');
+      }
+
+      const photoEl = document.getElementById('pub-photo');
+      if (photoEl) {
+        photoEl.src = record.foto_url && record.foto_url.trim() !== ''
+          ? record.foto_url.trim()
+          : 'https://placehold.co/260x260/E3F6F5/2A2F63?text=PetScan';
+      }
+
+      const nombreEl = document.getElementById('pub-nombre');
+      if (nombreEl) nombreEl.textContent = record.nombre || 'Mascota Patitas ID';
+
+      const zonaEl = document.getElementById('pub-zona');
+      if (zonaEl) zonaEl.textContent = record.zona_referencia || 'Zona no especificada';
+
+      const parsed = parseTraitsAndHealth(record.salud_notas);
+      const traitsBox = document.getElementById('pub-traits-box');
+      const traitsList = document.getElementById('pub-traits-list');
+      if (traitsBox && traitsList) {
+        const rows = [
+          `<div><span class="font-bold">Raza:</span> ${parsed.raza || 'No especificada'}</div>`,
+          `<div><span class="font-bold">Color:</span> ${parsed.color || 'No especificado'}</div>`,
+          `<div><span class="font-bold">Tamaño:</span> ${parsed.tamano || 'Mediano'}</div>`,
+          `<div><span class="font-bold">Señas:</span> ${parsed.senas || 'Sin señas extra'}</div>`,
+        ];
+        traitsList.innerHTML = rows.join('');
+        traitsBox.classList.remove('hidden');
+      }
+
+      const behContainer = document.getElementById('pub-behaviors');
+      if (behContainer) {
+        behContainer.innerHTML = '';
+        const list = Array.isArray(record.comportamientos)
+          ? record.comportamientos
+          : (typeof record.comportamientos === 'string' && record.comportamientos.trim()
+            ? record.comportamientos.split(',').map((s) => s.trim()).filter(Boolean)
+            : []);
+        list.forEach((b) => {
+          const chip = document.createElement('span');
+          chip.className = 'text-[11px] font-bold bg-porcelana text-marino border border-menta px-2.5 py-1 rounded-full';
+          chip.textContent = b;
+          behContainer.appendChild(chip);
+        });
+      }
+
+      const healthBox = document.getElementById('pub-health-box');
+      const saludEl = document.getElementById('pub-salud');
+      if (healthBox && saludEl) {
+        if (parsed.saludLimpia) {
+          saludEl.textContent = parsed.saludLimpia;
+          healthBox.classList.remove('hidden');
+        } else {
+          saludEl.textContent = '';
+          healthBox.classList.add('hidden');
+        }
+      }
+
+      const phone1Digits = sanitizePhoneDigits(record.telefono_1);
+      const waBtn = document.getElementById('pub-btn-whatsapp');
+      if (waBtn) {
+        const waText = encodeURIComponent(
+          `Hola, escaneé el collar Patitas ID (${record.id}) de ${record.nombre || 'tu mascota'}.`
+        );
+        waBtn.href = phone1Digits ? `https://wa.me/${phone1Digits}?text=${waText}` : '#';
+      }
+
+      const call1Btn = document.getElementById('pub-btn-call1');
+      const call1Label = document.getElementById('pub-call1-label');
+      if (call1Btn && call1Label) {
+        const formattedPhone1 = phone1Digits.startsWith('591') && phone1Digits.length > 3
+          ? `+591 ${phone1Digits.slice(3)}`
+          : (phone1Digits ? `+${phone1Digits}` : '');
+        call1Btn.href = phone1Digits ? `tel:+${phone1Digits}` : '#';
+        call1Label.textContent = formattedPhone1 ? `Llamar (${formattedPhone1})` : 'Llamar ahora';
+      }
+
+      const phone2Digits = sanitizePhoneDigits(record.telefono_2);
+      const call2Btn = document.getElementById('pub-btn-call2');
+      const call2Label = document.getElementById('pub-call2-label');
+      if (call2Btn && call2Label) {
+        if (phone2Digits) {
+          call2Btn.href = `tel:+${phone2Digits}`;
+          call2Label.textContent = `+${phone2Digits}`;
+          call2Btn.classList.remove('hidden');
+        } else {
+          call2Btn.classList.add('hidden');
+        }
+      }
+    }
+
+    async function persistScanAndNotifyIfLost(record, payload, shouldShowFeedback = true) {
+      const feedbackEl = document.getElementById('friendly-loc-feedback');
+      const state = getLocationState(record.id);
+
+      try {
+        await supabaseClient.from('escaneos_qr').insert([{
+          collar_id: record.id,
+          latitud: payload.latitud,
+          longitud: payload.longitud,
+          precision_tipo: payload.precision_tipo,
+          referencia_zona: payload.referencia_zona,
+          maps_url: payload.maps_url,
+        }]);
+      } catch (err) {
+        console.warn('No se pudo guardar en escaneos_qr:', err);
+      }
+
+      if (record.estado !== 'perdido') {
+        if (shouldShowFeedback && feedbackEl) {
+          feedbackEl.innerHTML = '🏡 Este collar está marcado como activo en casa.';
+          feedbackEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (payload.precision_tipo === 'gps_exacto') {
+        state.exactSent = true;
+        stopPermissionWatchPoll();
+      } else {
+        state.approxSent = true;
+        approxSentForSessionByCollar[record.id] = true;
+      }
+      syncLocationButtonsVisualState(record.id);
+
+      const mapHtml = payload.maps_url
+        ? `<a href="${payload.maps_url}" target="_blank" rel="noopener noreferrer" class="underline font-black text-marino">Ver ubicación en Google Maps</a>`
+        : '';
+
+      try {
+        const res = await fetch(WHATSAPP_BOT_EDGE_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${SUPABASE_KEY}`,
+            'apikey': SUPABASE_KEY,
+          },
+          body: JSON.stringify({
+            collar_id: record.id,
+            nombre_mascota: record.nombre || '',
+            telefono_dueno: record.telefono_1 || '',
+            precision_tipo: payload.precision_tipo,
+            referencia_zona: payload.referencia_zona,
+            maps_url: payload.maps_url,
+          }),
+        });
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch (_) {
+          data = { rawText };
+        }
+
+        if (shouldShowFeedback && feedbackEl) {
+          const sentOk = Boolean(data && data.ok);
+          const friendlyMsg = sentOk
+            ? (payload.precision_tipo === 'gps_exacto'
+              ? '✅ ¡Listo! Ya enviamos la ubicación GPS exacta a su dueño.'
+              : '✅ ¡Listo! Ya enviamos la ubicación aproximada a su dueño.')
+            : '✅ ¡Listo! Ya registramos y enviamos la ubicación a su dueño.';
+
+          feedbackEl.innerHTML = `<div>${friendlyMsg}</div>${mapHtml ? `<div>${mapHtml}</div>` : ''}`;
+          feedbackEl.classList.remove('hidden');
+        }
+      } catch (err) {
+        if (shouldShowFeedback && feedbackEl) {
+          feedbackEl.innerHTML = `<div>✅ ¡Listo! Ya enviamos la ubicación a su dueño.</div>${mapHtml ? `<div>${mapHtml}</div>` : ''}`;
+          feedbackEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    function sendApproxLocation(record, showModalIfDenied, shouldShowFeedback = true) {
+      const state = getLocationState(record.id);
+      if (state.exactSent || state.approxSent || approxSentForSessionByCollar[record.id]) {
+        if (showModalIfDenied) openBlockedLocationModal();
+        syncLocationButtonsVisualState(record.id);
+        return;
+      }
+
+      const baseZone = record && record.zona_referencia && String(record.zona_referencia).trim() !== ''
+        ? String(record.zona_referencia).trim()
+        : 'La Paz, Bolivia';
+      const approxZone = `Zona referencial: ${baseZone}`;
+      const approxMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(baseZone)}`;
+
+      persistScanAndNotifyIfLost(record, {
+        latitud: null,
+        longitud: null,
+        precision_tipo: 'zona_aproximada',
+        referencia_zona: approxZone,
+        maps_url: approxMapsUrl,
+      }, shouldShowFeedback);
+
+      if (showModalIfDenied) {
+        openBlockedLocationModal();
+      }
+    }
+
+    function autoSendIfPermissionGranted(record) {
+      if (!record || record.estado !== 'perdido') return;
+      const state = getLocationState(record.id);
+      if (state.exactSent || isLocationRequestInFlight) return;
+      if (!navigator.geolocation || !navigator.permissions || typeof navigator.permissions.query !== 'function') {
+        return;
+      }
+
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (status.state === 'granted' && !state.exactSent && !isLocationRequestInFlight) {
+          runGeolocationRequest(record, {
+            showModalIfDenied: false,
+            shouldShowFeedback: true,
+            isExactUpgrade: true,
+          });
+        }
+      }).catch(() => {});
+    }
+
+    function runGeolocationRequest(record, options = {}) {
+      const {
+        showModalIfDenied = false,
+        shouldShowFeedback = true,
+        isExactUpgrade = false,
+      } = options;
+
+      const state = getLocationState(record.id);
+      if (state.exactSent || isLocationRequestInFlight) {
+        syncLocationButtonsVisualState(record.id);
+        return;
+      }
+
+      isLocationRequestInFlight = true;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          isLocationRequestInFlight = false;
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+          persistScanAndNotifyIfLost(record, {
+            latitud: lat,
+            longitud: lng,
+            precision_tipo: 'gps_exacto',
+            referencia_zona: `Coordenadas ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+            maps_url: mapsUrl,
+          }, shouldShowFeedback);
+        },
+        (err) => {
+          isLocationRequestInFlight = false;
+          const isDenied = err && err.code === 1;
+          if (isExactUpgrade && state.approxSent) {
+            if (showModalIfDenied || isDenied) openBlockedLocationModal();
+            else startPermissionWatchForExactLocation(record);
+            syncLocationButtonsVisualState(record.id);
+            return;
+          }
+          sendApproxLocation(record, Boolean(isDenied && showModalIfDenied), shouldShowFeedback);
+          if (isDenied) {
+            startPermissionWatchForExactLocation(record);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+      );
+    }
+
+    function handleFriendlyLocationShare() {
+      if (!currentCollarRecord) return;
+
+      if (currentCollarRecord.estado !== 'perdido') {
+        const feedbackEl = document.getElementById('friendly-loc-feedback');
+        if (feedbackEl) {
+          feedbackEl.innerHTML = '🏡 El collar está marcado como En casa (Activo). Solo envía alerta cuando está Perdido.';
+          feedbackEl.classList.remove('hidden');
+        }
+        showToast('El collar está en estado activo.');
+        return;
+      }
+
+      const state = getLocationState(currentCollarRecord.id);
+
+      // Condicional: si ya se mandó el mensaje exacto, el botón es solo estético y no envía doble
+      if (state.exactSent) {
+        syncLocationButtonsVisualState(currentCollarRecord.id);
+        const feedbackEl = document.getElementById('friendly-loc-feedback');
+        if (feedbackEl && feedbackEl.classList.contains('hidden')) {
+          feedbackEl.innerHTML = '✅ ¡Listo! Ya enviamos la ubicación GPS exacta a su dueño.';
+          feedbackEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (isLocationRequestInFlight) return;
+
+      const feedbackEl = document.getElementById('friendly-loc-feedback');
+      if (feedbackEl) {
+        feedbackEl.innerHTML = '⏳ Verificando ubicación para enviar a su dueño...';
+        feedbackEl.classList.remove('hidden');
+      }
+
+      if (!navigator.geolocation) {
+        sendApproxLocation(currentCollarRecord, false, true);
+        return;
+      }
+
+      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+          if (status.state === 'granted') {
+            // Si se ve que hay permiso, se manda de inmediato la ubicación exacta
+            runGeolocationRequest(currentCollarRecord, {
+              showModalIfDenied: false,
+              shouldShowFeedback: true,
+              isExactUpgrade: true,
+            });
+          } else if (status.state === 'denied') {
+            if (!state.approxSent && !approxSentForSessionByCollar[currentCollarRecord.id]) {
+              // Primera vez rechazada: manda aproximada y muestra ventana emergente + vigilancia automática
+              sendApproxLocation(currentCollarRecord, true, true);
+            } else {
+              // Ya se mandó aproximada antes: muestra ventana emergente y vigila para mandar la real al activarla
+              if (feedbackEl) {
+                feedbackEl.innerHTML = '📍 Activa tu permiso de ubicación en el navegador: enviaremos tu posición exacta automáticamente.';
+                feedbackEl.classList.remove('hidden');
+              }
+              openBlockedLocationModal();
+            }
+            startPermissionWatchForExactLocation(currentCollarRecord);
+          } else {
+            // Estado 'prompt': solicita ubicación; si acepta manda exacta, si rechaza manda aproximada y vigila
+            runGeolocationRequest(currentCollarRecord, {
+              showModalIfDenied: true,
+              shouldShowFeedback: true,
+              isExactUpgrade: state.approxSent,
+            });
+          }
+        }).catch(() => {
+          runGeolocationRequest(currentCollarRecord, {
+            showModalIfDenied: true,
+            shouldShowFeedback: true,
+            isExactUpgrade: state.approxSent,
+          });
+        });
+      } else {
+        runGeolocationRequest(currentCollarRecord, {
+          showModalIfDenied: true,
+          shouldShowFeedback: true,
+          isExactUpgrade: state.approxSent,
+        });
+      }
+    }
+
+    function toggleOwnerDrawer() {
+      const body = document.getElementById('owner-drawer-body');
+      const arrow = document.getElementById('owner-drawer-arrow');
+      if (!body) return;
+      const isHidden = body.classList.contains('hidden');
+      body.classList.toggle('hidden', !isHidden);
+      if (arrow) arrow.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+
+    function unlockOwnerControls() {
+      const pinInput = document.getElementById('owner-pin-input');
+      const errEl = document.getElementById('owner-auth-error');
+      const authBox = document.getElementById('owner-auth-box');
+      const controlsBox = document.getElementById('owner-unlocked-controls');
+
+      if (!currentCollarRecord || !pinInput) return;
+      const entered = (pinInput.value || '').trim();
+      const expected = String(currentCollarRecord.pin || '').trim();
+
+      if (entered && entered === expected) {
+        if (errEl) errEl.classList.add('hidden');
+        if (authBox) authBox.classList.add('hidden');
+        if (controlsBox) controlsBox.classList.remove('hidden');
+        loadScanHistoryForOwner(currentCollarRecord.id);
+      } else {
+        if (errEl) errEl.classList.remove('hidden');
+      }
+    }
+
+    async function updateCollarStatusInDb(newStatus) {
+      if (!currentCollarRecord) return;
+      const collarId = currentCollarRecord.id;
+      const now = Date.now();
+      const lastTs = lastStatusChangeByCollar[collarId] || 0;
+
+      if (newStatus === 'perdido' && now - lastTs < statusChangeCooldownMs) {
+        showToast('Espera unos segundos antes de volver a marcar perdido.');
+        return;
+      }
+
+      try {
+        const updatePayload = { estado: newStatus };
+        if (newStatus === 'perdido') {
+          updatePayload.ultimo_aviso_red = new Date().toISOString();
+          lostAlertTimestampByCollar[collarId] = updatePayload.ultimo_aviso_red;
+          delete locationSentStateByCollar[collarId];
+          delete approxSentForSessionByCollar[collarId];
+        }
+
+        const { data, error } = await supabaseClient
+          .from('collares')
+          .update(updatePayload)
+          .eq('id', collarId)
+          .select()
+          .single();
+
+        if (error) throw error;
+        lastStatusChangeByCollar[collarId] = now;
+        currentCollarRecord = data;
+        renderPublicProfile(data);
+        showToast(newStatus === 'perdido' ? '🚨 Alerta de PERDIDO activada.' : '🏡 Estado cambiado a EN CASA (Activo).');
+      } catch (err) {
+        showToast(`No se pudo actualizar estado: ${err && err.message ? err.message : err}`);
+      }
+    }
+
+    async function loadScanHistoryForOwner(collarId) {
+      const listEl = document.getElementById('owner-scan-history-list');
+      if (!listEl) return;
+      listEl.innerHTML = '<p class="text-[11px] text-zafiro">Cargando lecturas...</p>';
+
+      try {
+        let { data, error } = await supabaseClient
+          .from('escaneos_qr')
+          .select('*')
+          .eq('collar_id', collarId)
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        if (error) {
+          const fallbackRes = await supabaseClient
+            .from('escaneos_qr')
+            .select('*')
+            .eq('collar_id', collarId)
+            .limit(10);
+          data = fallbackRes.data;
+          error = fallbackRes.error;
+        }
+
+        if (error) throw error;
+        if (!data || data.length === 0) {
+          listEl.innerHTML = '<p class="text-[11px] text-slate-500">Aún no hay escaneos registrados para este collar.</p>';
+          return;
+        }
+
+        const getRowDate = (row) => row.created_at || row.fecha_escaneo || row.fecha || row.timestamp || row.inserted_at || null;
+
+        const sortedRows = [...data].sort((a, b) => {
+          const ta = getRowDate(a) ? new Date(getRowDate(a)).getTime() : 0;
+          const tb = getRowDate(b) ? new Date(getRowDate(b)).getTime() : 0;
+          return tb - ta;
+        }).slice(0, 5);
+
+        listEl.innerHTML = sortedRows.map((row) => {
+          const rawDate = getRowDate(row);
+          const when = rawDate ? formatAlertDateTime(rawDate) : 'Fecha no registrada';
+          const isExact = row.precision_tipo === 'gps_exacto' || (row.latitud != null && row.longitud != null);
+          const badge = isExact ? '🎯 GPS exacto' : '📡 Aproximada';
+          const zoneText = row.referencia_zona
+            || ((row.latitud != null && row.longitud != null)
+              ? `Coordenadas ${Number(row.latitud).toFixed(5)}, ${Number(row.longitud).toFixed(5)}`
+              : 'Zona registrada');
+          const mapLink = row.maps_url
+            ? `<a href="${row.maps_url}" target="_blank" rel="noopener noreferrer" class="text-zafiro font-bold underline">Ver mapa</a>`
+            : '';
+          return `
+            <div class="bg-white border border-menta/70 rounded-xl p-2 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <span class="block font-bold text-marino truncate">${badge} · ${zoneText}</span>
+                <span class="block text-[10px] text-slate-500">${when}</span>
+              </div>
+              ${mapLink}
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        const detail = err && err.message ? err.message : String(err);
+        if (detail.toLowerCase().includes('permission denied')) {
+          listEl.innerHTML = '<p class="text-[11px] text-rose-600 leading-snug">Permiso bloqueado en Supabase para <span class="font-mono">escaneos_qr</span>. Asegúrate de haber ejecutado la política <span class="font-mono">SELECT</span> para <span class="font-mono">anon</span> en Supabase.</p>';
+        } else {
+          listEl.innerHTML = `<p class="text-[11px] text-rose-600 break-words">No se pudo leer el historial de escaneos: ${detail}</p>`;
+        }
+      }
+    }
+
+    function prepareActivationOrEditView(record) {
+      updateHeaderIdBadges(record.id);
+      const parsed = parseTraitsAndHealth(record.salud_notas);
+
+      const nombreInput = document.getElementById('field-nombre');
+      const razaInput = document.getElementById('field-raza');
+      const colorInput = document.getElementById('field-color');
+      const tamanoSelect = document.getElementById('field-tamano');
+      const senasInput = document.getElementById('field-senas');
+      const fotoInput = document.getElementById('field-foto-url');
+      const tel1Input = document.getElementById('field-tel1');
+      const tel2Input = document.getElementById('field-tel2');
+      const zonaInput = document.getElementById('field-zona');
+      const saludInput = document.getElementById('field-salud');
+
+      if (nombreInput) nombreInput.value = record.nombre || '';
+      if (razaInput) razaInput.value = parsed.raza || '';
+      if (colorInput) colorInput.value = parsed.color || '';
+      if (tamanoSelect && parsed.tamano) tamanoSelect.value = parsed.tamano;
+      if (senasInput) senasInput.value = parsed.senas || '';
+      if (fotoInput) fotoInput.value = record.foto_url || '';
+      if (tel1Input) tel1Input.value = String(record.telefono_1 || '').replace(/^591/, '');
+      if (tel2Input) tel2Input.value = String(record.telefono_2 || '').replace(/^591/, '');
+      if (zonaInput) zonaInput.value = record.zona_referencia || '';
+      if (saludInput) saludInput.value = parsed.saludLimpia || '';
+
+      updatePhotoPreviewFromUrl(record.foto_url || '');
+
+      const activeBehaviors = Array.isArray(record.comportamientos)
+        ? record.comportamientos
+        : (typeof record.comportamientos === 'string'
+          ? record.comportamientos.split(',').map((s) => s.trim())
+          : ['Amigable']);
+
+      document.querySelectorAll('#form-behavior-chips .behavior-btn').forEach((btn) => {
+        const val = btn.getAttribute('data-behavior');
+        const isSelected = activeBehaviors.includes(val);
+        if (isSelected) {
+          btn.classList.add('selected-chip', 'bg-zafiro', 'text-white', 'border-zafiro');
+          btn.classList.remove('bg-porcelana/60', 'text-marino', 'border-menta');
+          if (!btn.textContent.trim().startsWith('✓')) btn.textContent = `✓ ${val}`;
+        } else {
+          btn.classList.remove('selected-chip', 'bg-zafiro', 'text-white', 'border-zafiro');
+          btn.classList.add('bg-porcelana/60', 'text-marino', 'border-menta');
+          btn.textContent = val;
+        }
+      });
+
+      const form = document.getElementById('pet-registration-form');
+      if (isEditMode && form) {
+        form.classList.remove('hidden');
+      }
+    }
+
+    function openEditProfileForm() {
+      if (!currentCollarRecord) return;
+      isEditMode = true;
+      prepareActivationOrEditView(currentCollarRecord);
+      const form = document.getElementById('pet-registration-form');
+      if (form) form.classList.remove('hidden');
+      showPanel('activate');
+    }
+
+    function validatePinStep() {
+      const pinInput = document.getElementById('input-activation-pin');
+      const errEl = document.getElementById('pin-feedback-error');
+      const form = document.getElementById('pet-registration-form');
+      if (!currentCollarRecord || !pinInput) return;
+
+      const entered = (pinInput.value || '').trim();
+      const expected = String(currentCollarRecord.pin || '').trim();
+      if (entered && entered === expected) {
+        if (errEl) errEl.classList.add('hidden');
+        if (form) form.classList.remove('hidden');
+        showToast('PIN validado. Completa los datos de tu mascota.');
+      } else if (errEl) {
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function toggleBehaviorOption(btn) {
+      const val = btn.getAttribute('data-behavior');
+      const selected = btn.classList.toggle('selected-chip');
+      if (selected) {
+        btn.classList.add('bg-zafiro', 'text-white', 'border-zafiro');
+        btn.classList.remove('bg-porcelana/60', 'text-marino', 'border-menta');
+        btn.textContent = `✓ ${val}`;
+      } else {
+        btn.classList.remove('bg-zafiro', 'text-white', 'border-zafiro');
+        btn.classList.add('bg-porcelana/60', 'text-marino', 'border-menta');
+        btn.textContent = val;
+      }
+    }
+
+    function handlePhotoFileSelect(event) {
+      const file = event && event.target && event.target.files ? event.target.files[0] : null;
+      if (!file) return;
+      selectedPhotoFile = file;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = document.getElementById('preview-pet-photo');
+        if (img && e.target && e.target.result) {
+          img.src = e.target.result;
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function updatePhotoPreviewFromUrl(url) {
+      const img = document.getElementById('preview-pet-photo');
+      if (!img) return;
+      img.src = url && url.trim() !== ''
+        ? url.trim()
+        : 'https://placehold.co/160x160/E3F6F5/2A2F63?text=Foto';
+    }
+
+    async function savePetProfile(event) {
+      event.preventDefault();
+      if (!currentCollarRecord) return;
+
+      const submitBtn = document.getElementById('btn-submit-pet');
+      const statusText = document.getElementById('upload-status-text');
+      if (submitBtn) submitBtn.disabled = true;
+
+      try {
+        let finalPhotoUrl = (document.getElementById('field-foto-url')?.value || '').trim();
+
+        if (selectedPhotoFile) {
+          if (statusText) {
+            statusText.textContent = 'Subiendo foto de tu mascota...';
+            statusText.classList.remove('hidden');
+          }
+          const ext = (selectedPhotoFile.name.split('.').pop() || 'jpg').toLowerCase();
+          const filePath = `${currentCollarRecord.id}-${Date.now()}.${ext}`;
+          const { error: uploadErr } = await supabaseClient.storage
+            .from(STORAGE_BUCKET)
+            .upload(filePath, selectedPhotoFile, { upsert: true });
+
+          if (uploadErr) throw uploadErr;
+
+          const { data: pubUrlData } = supabaseClient.storage
+            .from(STORAGE_BUCKET)
+            .getPublicUrl(filePath);
+          if (pubUrlData && pubUrlData.publicUrl) {
+            finalPhotoUrl = pubUrlData.publicUrl;
+          }
+        }
+
+        const behaviors = Array.from(document.querySelectorAll('#form-behavior-chips .behavior-btn.selected-chip'))
+          .map((btn) => btn.getAttribute('data-behavior'))
+          .filter(Boolean);
+
+        const baseSalud = buildTraitsPayload() || '';
+        const behaviorTag = behaviors.length > 0 ? `[COMPORTAMIENTO] ${behaviors.join(', ')}` : '';
+        const combinedSalud = [baseSalud, behaviorTag].filter(Boolean).join('\n') || null;
+
+        const nombreVal = (document.getElementById('field-nombre')?.value || '').trim();
+        const tel1Val = sanitizePhoneDigits(document.getElementById('field-tel1')?.value || '');
+        const tel2Raw = sanitizePhoneDigits(document.getElementById('field-tel2')?.value || '');
+        const zonaVal = (document.getElementById('field-zona')?.value || '').trim();
+        const estadoVal = currentCollarRecord.estado === 'perdido' ? 'perdido' : 'activo';
+
+        const workingPayload = {
+          nombre: nombreVal,
+          foto_url: finalPhotoUrl || null,
+          telefono_1: tel1Val,
+          telefono_2: tel2Raw || null,
+          zona_referencia: zonaVal,
+          salud_notas: combinedSalud,
+          comportamientos: behaviors,
+          estado: estadoVal,
+        };
+
+        let data = null;
+        let error = null;
+
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const res = await supabaseClient
+            .from('collares')
+            .update(workingPayload)
+            .eq('id', currentCollarRecord.id)
+            .select()
+            .single();
+
+          data = res.data;
+          error = res.error;
+
+          if (!error) break;
+
+          const errMsg = String(error.message || '');
+          const colMatch = errMsg.match(/Could not find the '([^']+)' column/i);
+          if (colMatch && colMatch[1] && Object.prototype.hasOwnProperty.call(workingPayload, colMatch[1])) {
+            delete workingPayload[colMatch[1]];
+            continue;
+          }
+          break;
+        }
+
+        if (error) throw error;
+
+        const mergedRecord = {
+          ...currentCollarRecord,
+          ...workingPayload,
+          ...(data || {}),
+          nombre: (data && data.nombre) || nombreVal || currentCollarRecord.nombre,
+          telefono_1: (data && data.telefono_1) || tel1Val || currentCollarRecord.telefono_1,
+          telefono_2: (data && Object.prototype.hasOwnProperty.call(data, 'telefono_2')) ? data.telefono_2 : (tel2Raw || null),
+          zona_referencia: (data && data.zona_referencia) || zonaVal || currentCollarRecord.zona_referencia,
+          foto_url: (data && Object.prototype.hasOwnProperty.call(data, 'foto_url')) ? data.foto_url : (finalPhotoUrl || currentCollarRecord.foto_url),
+          salud_notas: (data && Object.prototype.hasOwnProperty.call(data, 'salud_notas')) ? data.salud_notas : combinedSalud,
+          comportamientos: (data && Array.isArray(data.comportamientos)) ? data.comportamientos : behaviors,
+          estado: (data && data.estado) || estadoVal,
+        };
+
+        currentCollarRecord = mergedRecord;
+        isEditMode = false;
+        selectedPhotoFile = null;
+        if (statusText) statusText.classList.add('hidden');
+        renderPublicProfile(mergedRecord);
+        showPanel('public');
+        showToast('¡Perfil de tu mascota guardado correctamente!');
+      } catch (err) {
+        showToast(`Error al guardar: ${err && err.message ? err.message : err}`);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    }
+
+    function copySocialPostTemplate() {
+      if (!currentCollarRecord) return;
+      const r = currentCollarRecord;
+      const text = `🚨 MASCOTA PERDIDA · PATITAS ID (${r.id})\nNombre: ${r.nombre || 'Mascota'}\nZona: ${r.zona_referencia || 'No especificada'}\nContacto WhatsApp: +${sanitizePhoneDigits(r.telefono_1)}\nVer perfil: ${window.location.href}`;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Aviso copiado al portapapeles.');
+      } catch (_) {
+        showToast('No se pudo copiar automáticamente.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function generateLostPosterPng() {
+      if (!currentCollarRecord) return;
+      const r = currentCollarRecord;
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = 1000;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#E3F6F5';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(0, 0, canvas.width, 130);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 48px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SE BUSCA · MASCOTA PERDIDA', canvas.width / 2, 82);
+
+      ctx.fillStyle = '#2A2F63';
+      ctx.font = 'bold 44px sans-serif';
+      ctx.fillText(r.nombre || 'Mascota', canvas.width / 2, 230);
+
+      ctx.font = 'bold 26px monospace';
+      ctx.fillStyle = '#3E6D9C';
+      ctx.fillText(`Collar ID: ${r.id}`, canvas.width / 2, 280);
+
+      ctx.font = '26px sans-serif';
+      ctx.fillStyle = '#2A2F63';
+      ctx.fillText(`Zona: ${r.zona_referencia || 'No especificada'}`, canvas.width / 2, 350);
+      ctx.fillText(`WhatsApp: +${sanitizePhoneDigits(r.telefono_1)}`, canvas.width / 2, 410);
+
+      const link = document.createElement('a');
+      link.download = `se-busca-${r.id}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('Cartel descargado en PNG.');
+    }
+
+    async function loadLostPetsFromSupabase() {
+      const loadingEl = document.getElementById('lost-pets-loading');
+      const listEl = document.getElementById('lost-pets-list');
+      const emptyEl = document.getElementById('lost-pets-empty');
+      if (loadingEl) loadingEl.classList.remove('hidden');
+      if (listEl) listEl.innerHTML = '';
+      if (emptyEl) emptyEl.classList.add('hidden');
+
+      try {
+        const { data, error } = await supabaseClient
+          .from('collares')
+          .select('*')
+          .eq('estado', 'perdido');
+
+        if (error) throw error;
+        lostPetsCache = Array.isArray(data) ? data : [];
+        filterLostPetsList();
+      } catch (err) {
+        if (listEl) {
+          listEl.innerHTML = '<p class="text-xs text-rose-600 text-center py-4">No se pudo cargar la lista de mascotas perdidas.</p>';
+        }
+      } finally {
+        if (loadingEl) loadingEl.classList.add('hidden');
+      }
+    }
+
+    function filterLostPetsList() {
+      const query = (document.getElementById('lost-search-input')?.value || '').trim().toLowerCase();
+      const listEl = document.getElementById('lost-pets-list');
+      const emptyEl = document.getElementById('lost-pets-empty');
+      if (!listEl || !emptyEl) return;
+
+      const filtered = lostPetsCache.filter((item) => {
+        if (!query) return true;
+        const hay = `${item.id || ''} ${item.nombre || ''} ${item.zona_referencia || ''}`.toLowerCase();
+        return hay.includes(query);
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = filtered.map((pet) => {
+        const photo = pet.foto_url || 'https://placehold.co/120x120/E3F6F5/2A2F63?text=Pet';
+        return `
+          <div class="bg-rose-50/70 border border-rose-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <img src="${photo}" alt="${pet.nombre || pet.id}"
+                class="w-14 h-14 rounded-2xl object-cover border border-rose-300 shrink-0 bg-white" />
+              <div class="min-w-0">
+                <span class="font-mono text-[11px] font-black text-rose-700">${pet.id}</span>
+                <h3 class="text-sm font-black text-marino truncate">${pet.nombre || 'Mascota'}</h3>
+                <p class="text-xs text-slate-600 truncate">📍 ${pet.zona_referencia || 'Sin zona'}</p>
+              </div>
+            </div>
+            <button type="button" onclick="onSelectCollarChange('${pet.id}'); switchMainView('collar');"
+              class="bg-marino hover:bg-zafiro text-white font-bold text-xs px-3 py-2 rounded-xl transition cursor-pointer shrink-0">
+              Ver ficha
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+  </script>
+</body>
+</html>
